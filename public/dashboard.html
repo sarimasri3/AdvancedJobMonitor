@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Professional Job Monitor Dashboard</title>
+
+  <!-- Tailwind -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    body { font-family: 'Inter', system-ui,-apple-system,BlinkMacSystemFont,sans-serif; }
+    .status-pill { padding: .25rem .5rem; border-radius: 9999px; font-size: .55rem; font-weight: 600; text-transform: uppercase; letter-spacing:.05em; }
+    .bg-gray-850 { background: #1f2a38; }
+    .pulse { animation: pulse 1.5s infinite; }
+    ::-webkit-scrollbar { width:10px; height:10px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius:6px; }
+    .sortable { cursor: pointer; user-select: none; }
+    .sort-indicator { display:inline-block; width:12px; }
+    .timestamp { white-space: nowrap; }
+    .truncate-ellipsis { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-6 flex flex-col gap-6">
+
+  <!-- HEADER -->
+  <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div class="flex items-center gap-3">
+      <h1 class="text-2xl font-bold">⚡ Job Monitor Console</h1>
+      <div id="demoStatus" class="ml-4 hidden px-2 py-1 rounded bg-indigo-600 text-sm">Running demo…</div>
+    </div>
+    <div class="flex gap-2">
+      <button id="runDemoBtn" class="bg-purple-600 hover:bg-purple-500 px-4 py-2 rounded shadow flex items-center gap-2">
+        ▶ Run Demo <span id="demoSpinner" class="ml-1 hidden">⏳</span>
+      </button>
+      <button id="themeToggle" class="bg-gray-800 py-2 px-4 rounded shadow">🌙 Toggle Theme</button>
+    </div>
+    <a href="/api-docs" title="API Docs" class="ml-2 flex items-center">
+  <!-- simple book/API SVG icon -->
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+       stroke-linecap="round" stroke-linejoin="round" class="text-indigo-300 hover:text-white">
+    <path d="M4 4h16v16H4z" /> <!-- document -->
+    <path d="M8 2v4" />
+    <path d="M16 2v4" />
+    <path d="M4 10h16" />
+    <circle cx="9" cy="14" r="1" />
+    <circle cx="15" cy="14" r="1" />
+    <path d="M9 17h6" />
+  </svg>
+</a>
+  </header>
+
+  <!-- KPIs -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="bg-gray-800 p-4 rounded-lg shadow">
+      <div class="text-xs uppercase text-gray-400">Total Jobs</div>
+      <div id="totalJobs" class="text-4xl font-bold">0</div>
+    </div>
+    <div class="bg-green-700 p-4 rounded-lg shadow">
+      <div class="text-xs uppercase text-gray-200">Successful</div>
+      <div id="successJobs" class="text-4xl font-bold">0</div>
+    </div>
+    <div class="bg-red-700 p-4 rounded-lg shadow">
+      <div class="text-xs uppercase text-gray-200">Failed</div>
+      <div id="failedJobs" class="text-4xl font-bold">0</div>
+    </div>
+    <div class="bg-blue-700 p-4 rounded-lg shadow">
+      <div class="text-xs uppercase text-gray-200">Running</div>
+      <div id="runningJobs" class="text-4xl font-bold">0</div>
+    </div>
+  </div>
+
+  <!-- Basic charts -->
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="bg-gray-800 p-4 rounded-lg shadow flex flex-col">
+      <div class="flex justify-between mb-2">
+        <div class="font-semibold">Success vs Fail</div>
+        <div class="text-xs text-gray-400" id="successRatioLabel">—</div>
+      </div>
+      <canvas id="successChart" height="180"></canvas>
+    </div>
+    <div class="bg-gray-800 p-4 rounded-lg shadow">
+      <div class="font-semibold mb-2">State Distribution</div>
+      <canvas id="stateChart" height="180"></canvas>
+    </div>
+  </div>
+
+  <!-- Advanced metrics grouped -->
+  <div id="advancedMetrics" class="grid gap-6"></div>
+
+  <!-- CONTROL + TABLE + DEMO LOG -->
+  <div class="bg-gray-800 p-4 rounded-lg shadow flex flex-col gap-4">
+    <div class="flex flex-wrap justify-between gap-4">
+      <div class="flex gap-2 flex-1 min-w-[220px]">
+        <input id="search" placeholder="Search jobs..." class="px-3 py-2 rounded bg-gray-700 flex-1" />
+        <button id="refreshBtn" class="bg-blue-600 px-4 py-2 rounded">Refresh</button>
+      </div>
+      <div class="flex gap-4 flex-wrap text-xs">
+        <div class="bg-gray-700 px-3 py-1 rounded">
+          Auto-refresh: <span id="autoTimer">10s</span>
+        </div>
+        <div class="bg-gray-700 px-3 py-1 rounded">
+          Last update: <span id="lastUpdate">—</span>
+        </div>
+        <div class="bg-gray-700 px-3 py-1 rounded">
+          Phase: <span id="phaseLabel">Idle</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="max-h-[400px] overflow-auto">
+      <table class="w-full text-sm table-fixed">
+        <thead class="sticky top-0 bg-gray-700">
+          <tr>
+            <th class="px-3 py-2 text-left sortable" data-key="id">Job ID <span class="sort-indicator" id="sort-id"></span></th>
+            <th class="px-3 py-2 text-left sortable" data-key="name">Name <span class="sort-indicator" id="sort-name"></span></th>
+            <th class="px-3 py-2 text-left sortable" data-key="state">Status <span class="sort-indicator" id="sort-state"></span></th>
+            <th class="px-3 py-2 text-left">Args</th>
+            <th class="px-3 py-2 text-left sortable" data-key="retryCount">Retries <span class="sort-indicator" id="sort-retryCount"></span></th>
+            <th class="px-3 py-2 text-left sortable" data-key="exitCode">Exit Code <span class="sort-indicator" id="sort-exitCode"></span></th>
+            <th class="px-3 py-2 text-left sortable" data-key="pid">PID <span class="sort-indicator" id="sort-pid"></span></th>
+            <th class="px-3 py-2 text-left sortable" data-key="startedAt">Started At <span class="sort-indicator" id="sort-startedAt"></span></th>
+            <th class="px-3 py-2 text-right sortable" data-key="duration">Duration (s) <span class="sort-indicator" id="sort-duration"></span></th>
+          </tr>
+        </thead>
+        <tbody id="jobsTable" class="divide-y divide-gray-700"></tbody>
+      </table>
+    </div>
+
+    <!-- Demo Log -->
+    <div class="bg-gray-900 p-3 rounded border border-gray-700">
+      <div class="flex justify-between items-center mb-1">
+        <div class="font-semibold">Demo Progress</div>
+        <div id="demoSummary" class="text-xs text-gray-300">Idle</div>
+      </div>
+      <pre id="demoLog" class="text-xs font-mono h-32 overflow-auto leading-snug bg-gray-850 p-2 rounded"></pre>
+    </div>
+  </div>
+
+  <script>
+    // State & config
+    let allJobs = [];
+    const autoInterval = 10000;
+    let refreshHandle;
+    let sortState = { key: 'startedAt', dir: 'desc' };
+
+    const METRIC_GROUPS = [
+      { title: 'Reliability', metrics: [
+          ['successStability','Success Stability'],
+          ['retryPatterns','Retry Patterns'],
+          ['executionMomentum','Execution Momentum']
+        ] },
+      { title: 'Complexity & Cost', metrics: [
+          ['jobComplexity','Job Complexity'],
+          ['argumentDiversity','Argument Diversity'],
+          ['resourceSignature','Resource Signature']
+        ] },
+      { title: 'Behavior', metrics: [
+          ['jobBurstiness','Job Burstiness']
+        ] }
+    ];
+
+    const COLORS = {
+      success: '#22c55e',
+      fail: '#ef4444',
+      neutral: '#8b5cf6'
+    };
+
+    // Theme toggle
+    document.getElementById('themeToggle').onclick = () => {
+      document.documentElement.classList.toggle('dark');
+    };
+
+    // Fetching
+    async function fetchData() {
+      try {
+        const [stats, jobs] = await Promise.all([
+          fetch('/stats').then(r => r.json()),
+          fetch('/jobs').then(r => r.json())
+        ]);
+        allJobs = jobs;
+        renderStats(stats, jobs);
+        renderAdvancedMetrics(stats);
+        renderTable();
+        document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
+      } catch (e) {
+        logDemo('Fetch error: ' + e);
+      }
+    }
+
+    // KPIs
+    function renderStats(stats, jobs) {
+      const success = jobs.filter(j => j.state === 'COMPLETED').length;
+      const fail = jobs.filter(j => ['FAILED','RETRY_FAILED'].includes(j.state)).length;
+      const running = jobs.filter(j => j.state === 'RUNNING').length;
+
+      document.getElementById('totalJobs').textContent = jobs.length;
+      document.getElementById('successJobs').textContent = success;
+      document.getElementById('failedJobs').textContent = fail;
+      document.getElementById('runningJobs').textContent = running;
+
+      renderCharts(success, fail, running);
+    }
+
+    // Basic charts
+    let successChart, stateChart;
+    function renderCharts(success, fail, running) {
+      if (successChart) successChart.destroy();
+      if (stateChart) stateChart.destroy();
+      const total = success + fail;
+      document.getElementById('successRatioLabel').textContent = total ? `${Math.round((success/total)*100)}% success` : '—';
+
+      successChart = new Chart('successChart', {
+        type: 'doughnut',
+        data: {
+          labels: ['Success','Fail'],
+          datasets: [{
+            data: [success, fail],
+            backgroundColor: [COLORS.success, COLORS.fail],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          cutout: '65%',
+          plugins: { legend: { position: 'bottom', labels: { color: '#ccc' } } }
+        }
+      });
+
+      stateChart = new Chart('stateChart', {
+        type: 'bar',
+        data: {
+          labels: ['Running','Completed','Failed'],
+          datasets: [{
+            label: 'Jobs',
+            data: [running, success, fail],
+            backgroundColor: ['#3b82f6', COLORS.success, COLORS.fail]
+          }]
+        },
+        options: {
+          scales: {
+            y: { beginAtZero: true, ticks: { color: '#ccc' } },
+            x: { ticks: { color: '#ccc' } }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    // Advanced metrics
+    function computeMetricSuccessRate(bucketObj) {
+      let total = 0, succ = 0;
+      for (const b of Object.values(bucketObj || {})) {
+        total += b.total || 0;
+        succ += b.success || 0;
+      }
+      return total ? +(succ / total * 100).toFixed(1) : 0;
+    }
+
+    function renderAdvancedMetrics(stats) {
+      const container = document.getElementById('advancedMetrics');
+      container.innerHTML = '';
+
+      METRIC_GROUPS.forEach(group => {
+        const groupWrapper = document.createElement('div');
+        groupWrapper.className = 'grid gap-4 lg:grid-cols-3';
+
+        // title
+        const titleHeader = document.createElement('div');
+        titleHeader.className = 'lg:col-span-3 flex items-center gap-2 mb-1';
+        titleHeader.innerHTML = `<div class="text-lg font-semibold">${group.title}</div>`;
+        groupWrapper.appendChild(titleHeader);
+
+        group.metrics.forEach(([key,label]) => {
+          const metricData = stats[key] || {};
+          const overallRate = computeMetricSuccessRate(metricData);
+          const totalInMetric = Object.values(metricData).reduce((s,b)=>s + ((b?.total)||0), 0);
+
+          const card = document.createElement('div');
+          card.className = 'bg-gray-800 p-4 rounded-lg shadow flex flex-col';
+
+          const titleRow = document.createElement('div');
+          titleRow.className = 'flex justify-between items-start mb-2';
+          titleRow.innerHTML = `
+            <div>
+              <div class="font-semibold">${label}</div>
+              <div class="text-xs text-gray-400">${totalInMetric} jobs</div>
+            </div>
+            <div class="flex flex-col items-end gap-1">
+              <div class="text-xs px-2 py-1 rounded-full bg-gray-700">${overallRate}% success</div>
+            </div>
+          `;
+          card.appendChild(titleRow);
+
+          const canvas = document.createElement('canvas');
+          canvas.id = `${key}Chart`;
+          canvas.height = 120;
+          card.appendChild(canvas);
+          groupWrapper.appendChild(card);
+
+          const buckets = Object.keys(metricData);
+          const successCounts = buckets.map(b => metricData[b].success);
+          const failCounts = buckets.map(b => (metricData[b].total - metricData[b].success));
+
+          new Chart(canvas, {
+            type: 'bar',
+            data: {
+              labels: buckets,
+              datasets: [
+                {
+                  label: 'Success',
+                  data: successCounts,
+                  backgroundColor: COLORS.success,
+                  stack: 'stack1',
+                  borderRadius: 4,
+                  barThickness: 16
+                },
+                {
+                  label: 'Fail',
+                  data: failCounts,
+                  backgroundColor: COLORS.fail,
+                  stack: 'stack1',
+                  borderRadius: 4,
+                  barThickness: 16
+                }
+              ]
+            },
+            options: {
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: { position: 'top', labels: { color: '#ccc', boxWidth:12 } },
+                tooltip: {
+                  callbacks: {
+                    title: items => items[0].label,
+                    label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y}`,
+                    afterBody: ctx => {
+                      const idx = ctx[0].dataIndex;
+                      const bucket = buckets[idx];
+                      const b = metricData[bucket];
+                      const rate = b.total ? Math.round(b.success / b.total * 100) : 0;
+                      return `Rate: ${rate}% (${b.success}/${b.total})`;
+                    }
+                  }
+                }
+              },
+              scales: {
+                x: { ticks: { color: '#bbb' } },
+                y: { stacked: true, beginAtZero: true, ticks: { color: '#bbb' } }
+              }
+            }
+          });
+        });
+
+        container.appendChild(groupWrapper);
+      });
+    }
+
+    // Table
+    function compare(a, b, key, dir) {
+      let va = a[key], vb = b[key];
+      if (key === 'startedAt') {
+        va = va ? new Date(va).getTime() : 0;
+        vb = vb ? new Date(vb).getTime() : 0;
+      }
+      if (key === 'duration') {
+        const da = a.finishedAt ? (new Date(a.finishedAt) - new Date(a.startedAt)) : (a.state === 'RUNNING' ? Date.now() - new Date(a.startedAt) : 0);
+        const db = b.finishedAt ? (new Date(b.finishedAt) - new Date(b.startedAt)) : (b.state === 'RUNNING' ? Date.now() - new Date(b.startedAt) : 0);
+        va = da; vb = db;
+      }
+      if (typeof va === 'string') va = va.toLowerCase();
+      if (typeof vb === 'string') vb = vb.toLowerCase();
+      if (va < vb) return dir === 'asc' ? -1 : 1;
+      if (va > vb) return dir === 'asc' ? 1 : -1;
+      return 0;
+    }
+
+    function renderTable() {
+      const term = document.getElementById('search').value.toLowerCase();
+      let list = allJobs.filter(j => {
+        return j.name.toLowerCase().includes(term) ||
+               j.state.toLowerCase().includes(term) ||
+               j.id.toLowerCase().includes(term);
+      });
+
+      list.sort((a,b) => compare(a,b, sortState.key, sortState.dir));
+
+      const tbody = document.getElementById('jobsTable');
+      tbody.innerHTML = list.slice(0,150).reverse().map(j => {
+        const durationMs = j.finishedAt ? (new Date(j.finishedAt) - new Date(j.startedAt)) : (j.state === 'RUNNING' ? Date.now() - new Date(j.startedAt) : 0);
+        const duration = durationMs ? (durationMs / 1000).toFixed(1) : '-';
+        const started = j.startedAt ? new Date(j.startedAt).toLocaleTimeString() : '-';
+        const colors = {
+          COMPLETED: COLORS.success,
+          FAILED: COLORS.fail,
+          RETRY_FAILED: '#f59e0b',
+          RETRIED: '#a78bfa',
+          RUNNING: '#3b82f6',
+          NEW: '#64748b'
+        };
+        const c = colors[j.state] || '#64748b';
+        return `
+          <tr class="even:bg-gray-850">
+            <td class="px-3 py-2 font-mono text-xs">${j.id.slice(0,8)}</td>
+            <td class="px-3 py-2 truncate-ellipsis">${j.name}</td>
+            <td class="px-3 py-2">
+              <span class="status-pill" style="background:${c}20;color:${c}">${j.state}</span>
+            </td>
+            <td class="px-3 py-2 break-all">${j.args.join(' ')}</td>
+            <td class="px-3 py-2">${j.retryCount ?? 0}</td>
+            <td class="px-3 py-2">${j.exitCode != null ? j.exitCode : '-'}</td>
+            <td class="px-3 py-2">${j.pid != null ? j.pid : '-'}</td>
+            <td class="px-3 py-2 timestamp">${started}</td>
+            <td class="px-3 py-2 text-right">${duration}</td>
+          </tr>`;
+      }).join('');
+
+      // update sort indicators
+      ['id','name','state','retryCount','exitCode','pid','startedAt','duration'].forEach(k => {
+        const el = document.getElementById('sort-' + k);
+        if (!el) return;
+        el.textContent = sortState.key === k ? (sortState.dir === 'asc' ? '▲' : '▼') : '';
+      });
+    }
+
+    // Demo utilities
+    function delay(ms){ return new Promise(r=>setTimeout(r,ms)); }
+    function logDemo(msg){
+      const log = document.getElementById('demoLog');
+      log.textContent += msg + '\n';
+      log.scrollTop = log.scrollHeight;
+      document.getElementById('demoSummary').textContent = msg;
+    }
+    function setPhase(p){ document.getElementById('phaseLabel').textContent = p; }
+    async function postJob(body){
+      try {
+        await fetch('/jobs', {
+          method:'POST',
+          headers:{'content-type':'application/json'},
+          body: JSON.stringify(body)
+        });
+      } catch(e){
+        logDemo(`POST error: ${e}`);
+      }
+    }
+
+    async function runDemo(){
+      const btn = document.getElementById('runDemoBtn');
+      btn.disabled = true;
+      document.getElementById('demoSpinner').classList.remove('hidden');
+      document.getElementById('demoStatus').classList.remove('hidden');
+      document.getElementById('demoStatus').textContent = 'Running demo…';
+      logDemo('=== Demo started ===');
+
+      // SIMPLE-SPARSE
+      setPhase('SIMPLE-SPARSE');
+      logDemo('Phase: SIMPLE-SPARSE');
+      for(let i=0;i<20;i++){
+        await postJob({name:`simple-${i}`, args:[]});
+        logDemo(` submitted simple-${i}`);
+        await delay(600);
+      }
+
+      // BURSTY
+      setPhase('BURSTY');
+      logDemo('Phase: BURSTY');
+      for(let i=0;i<40;i++){
+        await postJob({name:`burst-${Math.floor(i/5)}`, args:[]});
+        if(i%5===0) logDemo(`  repeated burst-${Math.floor(i/5)}`);
+        await delay(80);
+      }
+
+      // COMPLEX
+      setPhase('COMPLEX');
+      logDemo('Phase: COMPLEX');
+      const flags=['--alpha','--beta','--gamma','--delta','--epsilon'];
+      for(let i=0;i<60;i++){
+        await postJob({name:`complex-${i}`, args: flags.slice(0,(i%flags.length)+1)});
+        logDemo(` complex-${i} with ${(i%flags.length)+1} args`);
+        await delay(150);
+      }
+
+      // FLAKY
+      setPhase('FLAKY');
+      logDemo('Phase: FLAKY');
+      for(let i=0;i<40;i++){
+        await postJob({name:`flaky-${i%8}`, args:['--flaky']});
+        logDemo(` flaky-${i%8}`);
+        await delay(200);
+      }
+
+      // HEAVY
+      setPhase('HEAVY');
+      logDemo('Phase: HEAVY');
+      for(let i=0;i<40;i++){
+        const args=['--sleep','8000'];
+        if(i%3===0) args.push('--force-fail');
+        await postJob({name:`heavy-${i}`, args});
+        logDemo(` heavy-${i} ${args.join(' ')}`);
+        await delay(120);
+      }
+
+      logDemo('=== Demo finished ===');
+      document.getElementById('demoStatus').textContent = 'Demo complete';
+      document.getElementById('demoSpinner').classList.add('hidden');
+      setPhase('Idle');
+      btn.disabled = false;
+    }
+
+    // Initialization
+    fetchData();
+    refreshHandle = setInterval(fetchData, autoInterval);
+    setInterval(()=> {
+      document.getElementById('autoTimer').textContent = `${Math.ceil(autoInterval/1000)}s`;
+    },1000);
+
+    document.getElementById('search').addEventListener('input', renderTable);
+    document.getElementById('refreshBtn').addEventListener('click', fetchData);
+    document.getElementById('runDemoBtn').addEventListener('click', runDemo);
+    document.querySelectorAll('th.sortable').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.key;
+        if (sortState.key === key) {
+          sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+        } else {
+          sortState.key = key;
+          sortState.dir = 'desc';
+        }
+        renderTable();
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Job Monitor API",
+    "version": "1.0.0",
+    "description": "API for launching and querying jobs"
+  },
+  "paths": {
+    "/jobs": {
+      "post": {
+        "summary": "Start a job",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "args": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  }
+                },
+                "required": ["name"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Job accepted" },
+          "202": { "description": "Accepted, processing" }
+        }
+      },
+      "get": {
+        "summary": "List all jobs",
+        "responses": {
+          "200": {
+            "description": "Array of jobs",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/stats": {
+      "get": {
+        "summary": "Retrieve aggregated metrics",
+        "responses": {
+          "200": {
+            "description": "Statistics object",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    }
+  }
+}

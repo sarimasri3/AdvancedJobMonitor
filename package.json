@@ -1,0 +1,37 @@
+{
+  "name": "job-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend service that launches and monitors native C++ jobs concurrently, exposes a REST API, and computes job-level metrics.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:worker": "node scripts/build-worker.mjs",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "dev": "NODE_ENV=development nodemon --watch src --exec \"npm run build && node dist/server.js\"",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage"
+  },
+  "dependencies": {
+    "dotenv-flow": "^4.0.2",
+    "express": "^4.19.2",
+    "prom-client": "^15.1.2",
+    "swagger-ui-express": "^5.0.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/jest": "^29.5.11",
+    "@types/node": "^20.13.1",
+    "@types/supertest": "^2.0.16",
+    "@types/swagger-ui-express": "^4.1.8",
+    "jest": "^29.7.0",
+    "nodemon": "^3.0.1",
+    "supertest": "^6.3.4",
+    "ts-jest": "^29.4.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.0"
+  }
+}
